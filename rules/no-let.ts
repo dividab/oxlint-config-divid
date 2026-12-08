@@ -1,10 +1,6 @@
-import { isInsideFunction } from "./_ast-utils.js";
+import { isIdentifier, isInsideFunction } from "./_ast-utils.js";
+import { getBoolean, getOptions, getPatternMatcher } from "./_options.js";
 import type { AstNode, Context, Rule } from "./_types.js";
-
-interface Identifier extends AstNode {
-  readonly type: "Identifier";
-  readonly name: string;
-}
 
 interface VariableDeclarator extends AstNode {
   readonly id: AstNode;
@@ -21,10 +17,8 @@ interface ForStatement extends AstNode {
   readonly init: AstNode | null;
 }
 
-interface NoLetOptions {
-  readonly allowInForLoopInit?: boolean;
-  readonly allowInFunctions?: boolean;
-  readonly ignoreIdentifierPattern?: string | ReadonlyArray<string>;
+function isForStatement(node: AstNode): node is ForStatement {
+  return node.type === "ForStatement";
 }
 
 /**
@@ -60,10 +54,10 @@ const rule: Rule = {
     ],
   },
   create(context: Context) {
-    const { allowInForLoopInit = false, allowInFunctions = false, ignoreIdentifierPattern } = (context.options[0] as NoLetOptions | undefined) ?? {};
-    const patterns = (
-      Array.isArray(ignoreIdentifierPattern) ? ignoreIdentifierPattern : ignoreIdentifierPattern ? [ignoreIdentifierPattern] : []
-    ).map((source) => new RegExp(source));
+    const options = getOptions(context);
+    const allowInForLoopInit = getBoolean(options, "allowInForLoopInit");
+    const allowInFunctions = getBoolean(options, "allowInFunctions");
+    const matchesIdentifierPattern = getPatternMatcher(options, "ignoreIdentifierPattern");
 
     return {
       VariableDeclaration(node: VariableDeclaration) {
@@ -71,16 +65,13 @@ const rule: Rule = {
           return;
         }
         const parent = node.parent;
-        if (allowInForLoopInit && parent !== null && parent.type === "ForStatement" && (parent as ForStatement).init === node) {
+        if (allowInForLoopInit && parent !== null && isForStatement(parent) && parent.init === node) {
           return;
         }
         if (allowInFunctions && isInsideFunction(node)) {
           return;
         }
-        if (
-          patterns.length > 0 &&
-          node.declarations.every((decl) => decl.id.type === "Identifier" && patterns.some((pattern) => pattern.test((decl.id as Identifier).name)))
-        ) {
+        if (node.declarations.every((decl) => isIdentifier(decl.id) && matchesIdentifierPattern(decl.id.name))) {
           return;
         }
         context.report({ node, messageId: "noLet" });

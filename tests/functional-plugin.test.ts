@@ -17,11 +17,7 @@ const tester = new RuleTester();
 // prefer-readonly-type are intentionally omitted: that check needs a TypeScript program
 // (`getTypeOfNode`) that oxlint's JS-plugin API doesn't give rule authors access to.
 
-// `RuleTester.run`'s `rule` parameter is typed against oxlint's own internal (unexported) AST node
-// types, which this package's rules deliberately don't depend on (see rules/_types.ts) - so each
-// rule needs an `as never` here at this one boundary between our precise local types and oxlint's
-// opaque runtime API.
-tester.run("no-let", noLet as never, {
+tester.run("no-let", noLet, {
   valid: [
     "const x = 1;",
 
@@ -170,7 +166,7 @@ tester.run("no-let", noLet as never, {
   ],
 });
 
-tester.run("no-classes", noClasses as never, {
+tester.run("no-classes", noClasses, {
   valid: [
     "function Foo() {}",
     { code: "class Foo {}", options: [{ ignoreIdentifierPattern: "^Foo$" }] },
@@ -192,12 +188,12 @@ tester.run("no-classes", noClasses as never, {
   ],
 });
 
-tester.run("no-this-expressions", noThisExpressions as never, {
+tester.run("no-this-expressions", noThisExpressions, {
   valid: ["function foo() { bar(); }"],
   invalid: [{ code: "function foo() { this.bar(); }", errors: [{ messageId: "noThis" }] }],
 });
 
-tester.run("prefer-readonly-type", preferReadonlyType as never, {
+tester.run("prefer-readonly-type", preferReadonlyType, {
   valid: [
     // basics
     "interface Foo { readonly a: number, readonly b: ReadonlyArray<string>, readonly c: () => string, readonly d: { readonly [key: string]: string }, readonly [key: string]: string, }",

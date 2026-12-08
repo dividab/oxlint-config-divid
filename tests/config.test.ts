@@ -1,4 +1,4 @@
-import { execFile, type ExecFileException } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readdir, writeFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -36,13 +36,21 @@ afterAll(async () => {
   await rm(mutableFixtureDir, { recursive: true, force: true });
 });
 
-async function printConfig(): Promise<Record<string, unknown> & { readonly rules: Record<string, string> }> {
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function printConfigRules(): Promise<Readonly<Record<string, unknown>>> {
   // oxlint only auto-discovers `.oxlintrc.json`; a JS/TS config must be passed via -c
   // explicitly, otherwise it silently falls back to oxlint's built-in default config.
   const { stdout } = await execFileAsync("npx", ["oxlint", "-c", "oxlint.config.js", "--print-config", "."], {
     cwd: mutableFixtureDir,
   });
-  return JSON.parse(stdout) as Record<string, unknown> & { readonly rules: Record<string, string> };
+  const config: unknown = JSON.parse(stdout);
+  if (!isRecord(config) || !isRecord(config["rules"])) {
+    throw new Error(`oxlint --print-config gave no rules: ${stdout}`);
+  }
+  return config["rules"];
 }
 
 async function lint(filename: string, source: string): Promise<{ readonly exitCode: string | number | null; readonly output: string }> {
@@ -53,22 +61,26 @@ async function lint(filename: string, source: string): Promise<{ readonly exitCo
     // AI agent, which made a plain-text empty-output check pass locally but fail in CI).
     const { stdout } = await execFileAsync("npx", ["oxlint", "-c", "oxlint.config.js", "-f", "json", filename], { cwd: mutableFixtureDir });
     return { exitCode: 0, output: stdout };
-  } catch (error) {
-    const execError = error as ExecFileException & { stdout: string };
-    return { exitCode: execError.code ?? null, output: execError.stdout };
+  } catch (error: unknown) {
+    // oxlint exits non-zero when it reports errors: execFile rejects with its stdout and exit code.
+    if (!(error instanceof Error) || !("stdout" in error) || typeof error.stdout !== "string") {
+      throw error;
+    }
+    const code = "code" in error && (typeof error.code === "number" || typeof error.code === "string") ? error.code : null;
+    return { exitCode: code, output: error.stdout };
   }
 }
 
 describe("Validate oxlint config", () => {
   it("loads lib/index.js in oxlint without configuration errors", async () => {
-    await expect(printConfig()).resolves.not.toThrow();
+    await expect(printConfigRules()).resolves.not.toThrow();
   });
 
   it("actually applies the divid rule set, not oxlint's defaults", async () => {
-    const config = await printConfig();
-    expect(config.rules["prefer-const"]).toBe("deny");
-    expect(config.rules["typescript/no-explicit-any"]).toBe("deny");
-    expect(config.rules["import/no-cycle"]).toBe("deny");
+    const rules = await printConfigRules();
+    expect(rules["prefer-const"]).toBe("deny");
+    expect(rules["typescript/no-explicit-any"]).toBe("deny");
+    expect(rules["import/no-cycle"]).toBe("deny");
     // `--print-config` doesn't enumerate jsPlugins-provided rules (e.g. `functional/no-let`) at
     // all, even when the plugin loads and runs correctly - see the "flags violations" test below
     // for the real end-to-end check of the bundled functional plugin.
@@ -106,7 +118,8 @@ describe("Validate oxlint config", () => {
       [`export function add(a: number, b: number): number {`, `  return a + b;`, `}`, ``, `export const result = add(1, 2);`, ``].join("\n")
     );
 
-    expect(JSON.parse(output).diagnostics).toEqual([]);
+    const result: unknown = JSON.parse(output);
+    expect(result).toHaveProperty("diagnostics", []);
     expect(exitCode).toBe(0);
   });
 });

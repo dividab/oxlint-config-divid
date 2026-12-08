@@ -4,27 +4,33 @@
  * documented runtime shape, scoped to exactly what this package's rules touch (not a full AST).
  */
 
-// `range` is a plain (non-readonly) tuple, matching oxlint's own `Range` type - a `readonly
+// `Range` is a plain (non-readonly) tuple, matching oxlint's own `Range` type - a `readonly
 // [number, number]` here would make `AstNode` structurally incompatible with the real `Ranged`
 // interface oxlint's actual `Context`/`Fixer` methods take, since a readonly tuple isn't
-// assignable where a mutable one is expected.
+// assignable where a mutable one is expected. It's named so this repo's oxlint.config.js can
+// list it in `typescript/prefer-readonly-parameter-types`' `allow`: every node parameter carries one.
+// oxlint-disable-next-line functional/prefer-readonly-type -- see above.
+export type Range = [number, number];
+
 export interface AstNode {
   readonly type: string;
   readonly parent: AstNode | null;
-  // oxlint-disable-next-line functional/prefer-readonly-type -- see the file-level comment above.
-  readonly range: [number, number];
+  readonly range: Range;
+}
+
+export interface Identifier extends AstNode {
+  readonly type: "Identifier";
+  readonly name: string;
 }
 
 export interface Fix {
-  // oxlint-disable-next-line functional/prefer-readonly-type -- see the file-level comment above.
-  readonly range: [number, number];
+  readonly range: Range;
   readonly text: string;
 }
 
 export interface Fixer {
   readonly insertTextBefore: (nodeOrRange: AstNode, text: string) => Fix;
-  // oxlint-disable-next-line functional/prefer-readonly-type -- see the file-level comment above.
-  readonly insertTextBeforeRange: (range: [number, number], text: string) => Fix;
+  readonly insertTextBeforeRange: (range: Range, text: string) => Fix;
   readonly replaceText: (nodeOrRange: AstNode, text: string) => Fix;
 }
 

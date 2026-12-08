@@ -1,4 +1,8 @@
-import type { AstNode } from "./_types.js";
+import type { AstNode, Identifier } from "./_types.js";
+
+export function isIdentifier(node: AstNode): node is Identifier {
+  return node.type === "Identifier";
+}
 
 const FUNCTION_TYPES = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"]);
 
@@ -65,7 +69,7 @@ interface NodeWithReturnType extends AstNode {
 export function isInReturnType(node: AstNode): boolean {
   let current: AstNode | null = node;
   while (current !== null) {
-    const parent = current.parent as NodeWithReturnType | null;
+    const parent: NodeWithReturnType | null = current.parent;
     if (parent !== null && FUNCTION_TYPES.has(parent.type) && parent.returnType === current) {
       return true;
     }

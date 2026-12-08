@@ -1,18 +1,9 @@
-import type { AstNode, Context, Rule } from "./_types.js";
-
-interface Identifier extends AstNode {
-  readonly type: "Identifier";
-  readonly name: string;
-}
+import { getOptions, getPatternMatcher } from "./_options.js";
+import type { AstNode, Context, Identifier, Rule } from "./_types.js";
 
 interface ClassLike extends AstNode {
   readonly type: "ClassDeclaration" | "ClassExpression";
   readonly id: Identifier | null;
-}
-
-interface NoClassesOptions {
-  readonly ignoreIdentifierPattern?: string | ReadonlyArray<string>;
-  readonly ignoreCodePattern?: string | ReadonlyArray<string>;
 }
 
 /** Port of eslint-plugin-functional's `no-classes`: disallow class declarations and expressions. */
@@ -48,20 +39,13 @@ const rule: Rule = {
     ],
   },
   create(context: Context) {
-    const { ignoreIdentifierPattern, ignoreCodePattern } = (context.options[0] as NoClassesOptions | undefined) ?? {};
-    const identifierPatterns = (
-      Array.isArray(ignoreIdentifierPattern) ? ignoreIdentifierPattern : ignoreIdentifierPattern ? [ignoreIdentifierPattern] : []
-    ).map((source) => new RegExp(source));
-    const codePatterns = (Array.isArray(ignoreCodePattern) ? ignoreCodePattern : ignoreCodePattern ? [ignoreCodePattern] : []).map(
-      (source) => new RegExp(source)
-    );
+    const options = getOptions(context);
+    const matchesIdentifierPattern = getPatternMatcher(options, "ignoreIdentifierPattern");
+    const matchesCodePattern = getPatternMatcher(options, "ignoreCodePattern");
 
     function isIgnored(node: ClassLike): boolean {
       const { id } = node;
-      return (
-        (id !== null && identifierPatterns.some((pattern) => pattern.test(id.name))) ||
-        codePatterns.some((pattern) => pattern.test(context.sourceCode.getText(node)))
-      );
+      return (id !== null && matchesIdentifierPattern(id.name)) || matchesCodePattern(context.sourceCode.getText(node));
     }
 
     function check(node: ClassLike): void {

@@ -1,10 +1,6 @@
-import { getIdentifierText, isClassLike, isInClass, isInInterface, isInReturnType, isInsideFunction } from "./_ast-utils.js";
+import { getIdentifierText, isClassLike, isIdentifier, isInClass, isInInterface, isInReturnType, isInsideFunction } from "./_ast-utils.js";
+import { getBoolean, getOptions, getPatternMatcher } from "./_options.js";
 import type { AstNode, Context, Rule } from "./_types.js";
-
-interface Identifier extends AstNode {
-  readonly type: "Identifier";
-  readonly name: string;
-}
 
 interface TSTypeOperator extends AstNode {
   readonly type: "TSTypeOperator";
@@ -31,15 +27,6 @@ interface TSTypeReferenceNode extends AstNode {
   readonly typeName: AstNode;
 }
 
-interface PreferReadonlyTypeOptions {
-  readonly ignoreInterface?: boolean;
-  readonly allowLocalMutation?: boolean;
-  readonly allowMutableReturnType?: boolean;
-  readonly ignoreCollections?: boolean;
-  readonly ignoreClass?: boolean | "fieldsOnly";
-  readonly ignorePattern?: string | ReadonlyArray<string>;
-}
-
 const MUTABLE_TO_READONLY_TYPES = new Map([
   ["Array", "ReadonlyArray"],
   ["Map", "ReadonlyMap"],
@@ -47,8 +34,12 @@ const MUTABLE_TO_READONLY_TYPES = new Map([
 ]);
 const COLLECTION_TYPE_NAMES = new Set(MUTABLE_TO_READONLY_TYPES.keys());
 
+function isTSTypeOperator(node: AstNode): node is TSTypeOperator {
+  return node.type === "TSTypeOperator";
+}
+
 function isReadonlyWrapped(node: AstNode): boolean {
-  return node.parent !== null && node.parent.type === "TSTypeOperator" && (node.parent as TSTypeOperator).operator === "readonly";
+  return node.parent !== null && isTSTypeOperator(node.parent) && node.parent.operator === "readonly";
 }
 
 function isNestedArrayOrTuple(node: AstNode): boolean {
@@ -69,12 +60,9 @@ function getIdentifierName(node: AstNode): string | undefined {
   return getIdentifierText(current);
 }
 
-function matchesIgnorePattern(node: AstNode, patterns: ReadonlyArray<RegExp>): boolean {
-  if (patterns.length === 0) {
-    return false;
-  }
+function matchesIgnorePattern(node: AstNode, matchesPattern: (text: string) => boolean): boolean {
   const name = getIdentifierName(node);
-  return name !== undefined && patterns.some((pattern) => pattern.test(name));
+  return name !== undefined && matchesPattern(name);
 }
 
 // Mirrors eslint-plugin-functional's `shouldIgnoreClasses`. The `this.x = ...` assignment-
@@ -136,22 +124,20 @@ const rule: Rule = {
     ],
   },
   create(context: Context) {
-    const {
-      ignoreInterface = false,
-      allowLocalMutation = false,
-      allowMutableReturnType = false,
-      ignoreCollections = false,
-      ignoreClass = false,
-      ignorePattern,
-    } = (context.options[0] as PreferReadonlyTypeOptions | undefined) ?? {};
-    const patterns = (Array.isArray(ignorePattern) ? ignorePattern : ignorePattern ? [ignorePattern] : []).map((source) => new RegExp(source));
+    const options = getOptions(context);
+    const ignoreInterface = getBoolean(options, "ignoreInterface");
+    const allowLocalMutation = getBoolean(options, "allowLocalMutation");
+    const allowMutableReturnType = getBoolean(options, "allowMutableReturnType");
+    const ignoreCollections = getBoolean(options, "ignoreCollections");
+    const ignoreClass = options["ignoreClass"] === "fieldsOnly" ? "fieldsOnly" : getBoolean(options, "ignoreClass");
+    const matchesPattern = getPatternMatcher(options, "ignorePattern");
 
     function isIgnored(node: AstNode): boolean {
       return (
         shouldIgnoreClasses(node, ignoreClass) ||
         (ignoreInterface && isInInterface(node)) ||
         (allowLocalMutation && isInsideFunction(node)) ||
-        matchesIgnorePattern(node, patterns)
+        matchesIgnorePattern(node, matchesPattern)
       );
     }
 
@@ -235,7 +221,8 @@ const rule: Rule = {
       },
 
       TSTypeReference(node: TSTypeReferenceNode) {
-        if (node.typeName.type !== "Identifier" || !COLLECTION_TYPE_NAMES.has((node.typeName as Identifier).name)) {
+        const { typeName } = node;
+        if (!isIdentifier(typeName) || !COLLECTION_TYPE_NAMES.has(typeName.name)) {
           return;
         }
         if (ignoreCollections) {
@@ -244,7 +231,6 @@ const rule: Rule = {
         if (isIgnored(node) || isIgnoredReturnType(node)) {
           return;
         }
-        const typeName = node.typeName as Identifier;
         const replacement = MUTABLE_TO_READONLY_TYPES.get(typeName.name);
         if (replacement === undefined) {
           return;
